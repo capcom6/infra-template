@@ -1,0 +1,4 @@
+# Managed by ansible: retain journald logs across reboots.
+# Volatile journald lost the causal window of the nat DOCKER-chain incident.
+[Journal]
+Storage={{ journald_storage }}

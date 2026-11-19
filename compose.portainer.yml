@@ -1,6 +1,6 @@
 services:
   agent:
-    image: portainer/agent:2.21.4
+    image: portainer/agent:2.45.4
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/docker/volumes:/var/lib/docker/volumes
@@ -19,7 +19,7 @@ services:
           memory: 32M
 
   portainer:
-    image: portainer/portainer-ce:2.21.4
+    image: portainer/portainer-ce:2.45.4
     command: -H tcp://tasks.agent:9001 --tlsskipverify
     ports:
       - "9443:9443"
