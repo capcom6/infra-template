@@ -60,7 +60,7 @@ Every service behind Traefik is exposed over HTTPS with automatic certificates, 
 ### Prerequisites
 
 - Docker Engine with Swarm mode enabled. Single node (`docker swarm init`) or a multi-node cluster; see the node labels required in [Configuration](#configuration).
-- Inbound TCP ports 80 and 443 routed to the node running Traefik, and 9443 for Portainer.
+- Inbound TCP port 443 routed to the node running Traefik, and 9443 for Portainer.
 - DNS records for `ROOT_DOMAIN` pointing at the Traefik node for the hostnames listed in [Usage](#usage).
 - Docker 20.10+ or newer with Compose v2 support for `docker stack deploy` (no explicit version pin is required by the stacks).
 
@@ -101,11 +101,11 @@ printf 'change-me-grafana-admin-password' | docker secret create grafana_admin_p
 
 The remaining secrets are files:
 
-- `users.htpasswd` - basic-auth file used by Redis Commander and the Traefik metrics endpoints. Generate it with `htpasswd -B -c users.htpasswd <user>` (repeat without `-c` to add more users); entries are `name:hashed-password` with single dollar signs, e.g. `admin:$2y$05$...`. Doubled dollars (`$$`) are only needed when an htpasswd entry is placed inline in a Compose label, as in `DB_ADMIN_AUTH` in `.env.example`.
+- `admins.htpasswd` - basic-auth file used by Redis Commander and the Traefik metrics endpoints. Generate it with `htpasswd -B -c admins.htpasswd <user>` (repeat without `-c` to add more users); entries are `name:hashed-password` with single dollar signs, e.g. `admin:$2y$05$...`. Doubled dollars (`$$`) are only needed when an htpasswd entry is placed inline in a Compose label, as in `DB_ADMIN_AUTH` in `.env.example`.
 - `cloudflare.token` - Cloudflare API token used by Traefik for DNS challenge certificate issuance. The token needs `Zone / Zone / Read` and `Zone / DNS / Edit` permissions, scoped to the target zone.
 
 ```bash
-docker secret create users.htpasswd ./users.htpasswd
+docker secret create admins.htpasswd ./admins.htpasswd
 docker secret create cloudflare.token ./cloudflare.token
 ```
 
@@ -125,13 +125,13 @@ The stack names (`infra`, `monitoring`, `portainer`) are examples and can be ren
 
 ### Service endpoints
 
-Replace `example.com` with your `ROOT_DOMAIN`. All Traefik-routed HTTPS endpoints are served on ports 80/443. Portainer is the exception: it is published directly on port 9443, not routed through Traefik.
+Replace `example.com` with your `ROOT_DOMAIN`. All Traefik-routed HTTPS endpoints are served on port 443. Portainer is the exception: it is published directly on port 9443, not routed through Traefik.
 
 | Service            | URL                            | Access control                              |
 | ------------------ | ------------------------------ | ------------------------------------------- |
 | Traefik dashboard  | https://admin.example.com      | basic auth (`DASHBOARD_AUTH`)               |
 | phpMyAdmin         | https://pma.example.com        | basic auth (`DB_ADMIN_AUTH`)                |
-| Redis Commander    | https://redis.example.com      | basic auth (`users.htpasswd` secret)        |
+| Redis Commander    | https://redis.example.com      | basic auth (`admins.htpasswd` secret)       |
 | Prometheus         | https://prometheus.example.com | IP allowlist (`PROMETHEUS__IP_ALLOWLIST`)   |
 | Alertmanager       | https://alerts.example.com     | IP allowlist (`ALERTMANAGER__IP_ALLOWLIST`) |
 | Grafana            | https://mon.example.com        | login (`grafana_admin_password` secret)     |
@@ -178,7 +178,6 @@ All variables are defined in [.env.example](.env.example). Grouping follows the 
 | `DB_BACKUP__SCHEDULE`              | Cron schedule for backup jobs (compose default `@daily`)       | `'@daily'`                        |
 | `DB_ADMIN_AUTH`                    | htpasswd credentials for phpMyAdmin basic auth                 | `admin:$$apr1$$hashed$$password`  |
 | `DASHBOARD_AUTH`                   | htpasswd credentials for the Traefik dashboard                 | `admin:$$apr1$$hashed$$password`  |
-| `TRAEFIK__METRICS_IP_WHITELIST`    | IP ranges allowed to reach metrics endpoints (comma-separated) | `127.0.0.1,192.168.0.0/16`        |
 
 **App stack**
 
@@ -204,7 +203,7 @@ These variables are carried in `.env.example` for the application stacks you dep
 | `telegram_bot_token`     | Alertmanager    | Telegram bot token for critical alerts                        |
 | `email_password`         | Alertmanager    | SMTP password for email alerts                                |
 | `grafana_admin_password` | Grafana         | Admin password (via `GF_SECURITY_ADMIN_PASSWORD__FILE`)       |
-| `users.htpasswd`         | Redis Commander, Traefik | Basic-auth users file for the Redis Commander UI and metrics endpoints |
+| `admins.htpasswd`        | Redis Commander, Traefik | Basic-auth users file for the Redis Commander UI and all `/metrics` paths (via `admin-auth` middleware in `traefik/dynamic.yml`) |
 | `cloudflare.token`       | Traefik         | Cloudflare API token with DNS edit permissions (via `CF_DNS_API_TOKEN_FILE`) |
 
 ### Node labels
@@ -238,7 +237,7 @@ cAdvisor (monitoring) runs in `global` mode on every Linux node, so it needs no 
 | File                                                       | Contents                                                                 |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
 | [traefik/traefik.yml](traefik/traefik.yml)                 | Static Traefik config: providers, entrypoints, ACME resolvers, dashboard |
-| [traefik/dynamic.yml](traefik/dynamic.yml)                 | Dynamic Traefik config: metrics auth and IP-whitelist middlewares        |
+| [traefik/dynamic.yml](traefik/dynamic.yml)                 | Dynamic Traefik config: `admin-auth` BasicAuth middleware for `/metrics` paths |
 | [prometheus/prometheus.yml](prometheus/prometheus.yml)     | Scrape configs, Swarm service discovery, Alertmanager target             |
 | [prometheus/alert.rules.yml](prometheus/alert.rules.yml)   | Alert rules for instances and containers                                 |
 | [prometheus/alertmanager.yml](prometheus/alertmanager.yml) | Routing (Telegram/email) and receiver definitions                        |
