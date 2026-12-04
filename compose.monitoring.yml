@@ -55,7 +55,6 @@ services:
         - "traefik.http.routers.prometheus-metrics.rule=Host(`prometheus.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
         - "traefik.http.routers.prometheus-metrics.entrypoints=https"
         - "traefik.http.routers.prometheus-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.prometheus-metrics.priority=100"
         - "traefik.http.routers.prometheus-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
         - "traefik.http.middlewares.prometheus-ipallowlist.ipallowlist.ipStrategy.depth=0"
@@ -116,7 +115,6 @@ services:
         - "traefik.http.routers.alertmanager-metrics.rule=Host(`alerts.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
         - "traefik.http.routers.alertmanager-metrics.entrypoints=https"
         - "traefik.http.routers.alertmanager-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.alertmanager-metrics.priority=100"
         - "traefik.http.routers.alertmanager-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.alertmanager.loadbalancer.server.port=9093"
         - "traefik.http.middlewares.alertmanager-ipallowlist.ipallowlist.ipStrategy.depth=0"
@@ -266,7 +264,6 @@ services:
         - "traefik.http.routers.grafana-metrics.rule=Host(`mon.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
         - "traefik.http.routers.grafana-metrics.entrypoints=https"
         - "traefik.http.routers.grafana-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.grafana-metrics.priority=100"
         - "traefik.http.routers.grafana-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.grafana.loadbalancer.server.port=3000"
       restart_policy:

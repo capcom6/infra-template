@@ -49,7 +49,6 @@ services:
         - "traefik.http.routers.redis-commander-metrics.entrypoints=https"
         - "traefik.http.routers.redis-commander-metrics.tls=true"
         - "traefik.http.routers.redis-commander-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.redis-commander-metrics.priority=100"
         - "traefik.http.routers.redis-commander-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.redis-commander.loadbalancer.server.port=8081"
       replicas: 1
@@ -151,7 +150,6 @@ services:
         - "traefik.http.routers.db-admin-metrics.rule=Host(`pma.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
         - "traefik.http.routers.db-admin-metrics.entrypoints=https"
         - "traefik.http.routers.db-admin-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.db-admin-metrics.priority=100"
         - "traefik.http.routers.db-admin-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.db-admin.loadbalancer.server.port=8080"
       resources:
@@ -198,8 +196,7 @@ services:
         - "traefik.http.routers.dashboard-metrics.rule=Host(`admin.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
         - "traefik.http.routers.dashboard-metrics.entrypoints=https"
         - "traefik.http.routers.dashboard-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.dashboard-metrics.service=api@internal"
-        - "traefik.http.routers.dashboard-metrics.priority=100"
+        - "traefik.http.routers.dashboard-metrics.service=prometheus@internal"
         - "traefik.http.routers.dashboard-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.dashboard.loadbalancer.server.port=8080"
       replicas: 1

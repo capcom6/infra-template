@@ -60,7 +60,7 @@ Every service behind Traefik is exposed over HTTPS with automatic certificates, 
 ### Prerequisites
 
 - Docker Engine with Swarm mode enabled. Single node (`docker swarm init`) or a multi-node cluster; see the node labels required in [Configuration](#configuration).
-- Inbound TCP ports 80 and 443 routed to the node running Traefik, and 9443 for Portainer.
+- Inbound TCP port 443 routed to the node running Traefik, and 9443 for Portainer.
 - DNS records for `ROOT_DOMAIN` pointing at the Traefik node for the hostnames listed in [Usage](#usage).
 - Docker 20.10+ or newer with Compose v2 support for `docker stack deploy` (no explicit version pin is required by the stacks).
 
@@ -125,7 +125,7 @@ The stack names (`infra`, `monitoring`, `portainer`) are examples and can be ren
 
 ### Service endpoints
 
-Replace `example.com` with your `ROOT_DOMAIN`. All Traefik-routed HTTPS endpoints are served on ports 80/443. Portainer is the exception: it is published directly on port 9443, not routed through Traefik.
+Replace `example.com` with your `ROOT_DOMAIN`. All Traefik-routed HTTPS endpoints are served on port 443. Portainer is the exception: it is published directly on port 9443, not routed through Traefik.
 
 | Service            | URL                            | Access control                              |
 | ------------------ | ------------------------------ | ------------------------------------------- |

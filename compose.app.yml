@@ -23,7 +23,6 @@ services:
         - "traefik.http.routers.app-metrics.rule=Host(`app.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
         - "traefik.http.routers.app-metrics.entrypoints=https"
         - "traefik.http.routers.app-metrics.tls.certresolver=cloudflare"
-        - "traefik.http.routers.app-metrics.priority=100"
         - "traefik.http.routers.app-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.app.loadbalancer.server.port=80"
 
