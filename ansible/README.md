@@ -384,15 +384,32 @@ sudo cat /etc/systemd/journald.conf.d/99-persistent.conf
 sudo ls /var/log/journal
 sudo journalctl --disk-usage
 
-# A fresh entry must be written to the persistent journal.
-sudo journalctl --no-pager -n 1
+# A fresh entry must be written to the persistent journal. Query the on-disk
+# directory explicitly so a volatile /run/log/journal cannot satisfy the check.
+sudo logger -t journald-check "persistent journal verification $(date +%s)"
+sudo journalctl --directory=/var/log/journal -t journald-check -n 1 --no-pager
 ```
 
-After a reboot, confirm the journal from before the reboot is still readable:
+Before rebooting, record the current boot ID where it will survive the reboot:
+
+```bash
+sudo tr -d '-' < /proc/sys/kernel/random/boot_id | sudo tee /root/pre-reboot-boot-id
+```
+
+After the reboot, query the journal by that exact boot ID:
 
 ```bash
 sudo journalctl --list-boots
-sudo journalctl -b -1 -n 1 --no-pager
+sudo journalctl --boot="$(sudo cat /root/pre-reboot-boot-id)" -n 1 --no-pager
+```
+
+If a provisioning run fails while restarting journald, the drop-in is already
+on disk but journald keeps its old configuration; a later run sees no template
+change and does not retry the restart. Apply it manually before continuing:
+
+```bash
+sudo systemctl restart systemd-journald
+sudo journalctl --flush
 ```
 
 Cluster commands must run on a manager; they fail on workers:
