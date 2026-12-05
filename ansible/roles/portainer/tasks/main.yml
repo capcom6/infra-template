@@ -70,17 +70,16 @@
   ansible.builtin.set_fact:
     portainer_labels: "{{ (portainer_labels_raw.stdout | from_json) or {} }}"
 
-- name: Ensure the Portainer placement label
-  ansible.builtin.command:
-    argv:
-      - docker
-      - node
-      - update
-      - --label-add
-      - portainer=true
-      - "{{ portainer_node_id.stdout | trim }}"
-  changed_when: true
-  when: (portainer_labels.portainer | default('')) | string != "true"
+- name: Require the Portainer placement label on the selected manager
+  ansible.builtin.assert:
+    that:
+      - (portainer_labels.portainer | default('')) | string == "true"
+    fail_msg: >-
+      The selected manager {{ inventory_hostname }} is missing portainer=true.
+      Set that label only on the manager holding the portainer_data volume
+      (docker node update --label-add portainer=true <node>, or
+      swarm_node_labels in the inventory). The volume is node-local, so
+      labeling another manager would start Portainer with an empty volume.
 
 - name: Ensure the Portainer install directory exists
   ansible.builtin.file:
@@ -114,6 +113,23 @@
     or ('Creating' in portainer_stack_deploy.stderr)
     or ('Updating' in portainer_stack_deploy.stderr)
 
+- name: Wait for the Portainer service update to complete
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - inspect
+      - --format
+      - "{% raw %}{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}{% endraw %}"
+      - "{{ portainer_stack_name }}_portainer"
+  register: portainer_service_update
+  until: portainer_service_update.stdout | trim in ['', 'completed']
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
 - name: Wait for the Portainer service to converge
   ansible.builtin.command:
     argv:
@@ -123,11 +139,64 @@
       - --filter
       - "name={{ portainer_stack_name }}_portainer"
       - --format
-      - "{% raw %}{{.Replicas}}{% endraw %}"
-  register: portainer_service_replicas
-  until: portainer_service_replicas.stdout | trim == "1/1"
+      - "{% raw %}{{.Name}} {{.Replicas}}{% endraw %}"
+  register: portainer_service_list
+  until: >-
+    (portainer_service_line.split(' ')[0] == portainer_stack_name ~ '_portainer')
+    and (portainer_service_line.split(' ')[-1] | length > 0)
+    and (portainer_service_line.split(' ')[-1].split('/')[0]
+         == portainer_service_line.split(' ')[-1].split('/')[-1])
   retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
   delay: 5
   changed_when: false
   check_mode: false
   when: not ansible_check_mode
+  vars:
+    portainer_service_line: >-
+      {{ portainer_service_list.stdout_lines
+         | select('match', '^' ~ (portainer_stack_name ~ '_portainer' | regex_escape) ~ ' ')
+         | first | default('') }}
+
+- name: Wait for the Portainer agent service update to complete
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - inspect
+      - --format
+      - "{% raw %}{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}{% endraw %}"
+      - "{{ portainer_stack_name }}_agent"
+  register: portainer_agent_update
+  until: portainer_agent_update.stdout | trim in ['', 'completed']
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Wait for the Portainer agent service to converge
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - ls
+      - --filter
+      - "name={{ portainer_stack_name }}_agent"
+      - --format
+      - "{% raw %}{{.Name}} {{.Replicas}}{% endraw %}"
+  register: portainer_agent_list
+  until: >-
+    (portainer_agent_line.split(' ')[0] == portainer_stack_name ~ '_agent')
+    and (portainer_agent_line.split(' ')[-1] | length > 0)
+    and (portainer_agent_line.split(' ')[-1].split('/')[0]
+         == portainer_agent_line.split(' ')[-1].split('/')[-1])
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  vars:
+    portainer_agent_line: >-
+      {{ portainer_agent_list.stdout_lines
+         | select('match', '^' ~ (portainer_stack_name ~ '_agent' | regex_escape) ~ ' ')
+         | first | default('') }}

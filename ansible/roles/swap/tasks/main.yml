@@ -20,6 +20,7 @@
   ansible.builtin.command:
     argv: "{{ swap_file_create_command }}"
     creates: "{{ swap_file_path }}"
+  register: swap_file_create
 
 - name: Check whether the swap file exists
   ansible.builtin.stat:
@@ -50,6 +51,18 @@
   failed_when: false
   check_mode: false
   when: not swap_file_active
+
+- name: Refuse to format a pre-existing non-swap file
+  ansible.builtin.fail:
+    msg: >-
+      swap_file_path '{{ swap_file_path }}' already exists but is neither an
+      active swap device nor a formatted swap file. Refusing to run mkswap on
+      it because that would erase its contents. Point swap_file_path at a
+      dedicated swap file or remove the existing file manually.
+  when:
+    - not swap_file_active
+    - not swap_file_create.changed
+    - swap_file_type.stdout | default('') | trim != "swap"
 
 - name: Format the swap file
   ansible.builtin.command:

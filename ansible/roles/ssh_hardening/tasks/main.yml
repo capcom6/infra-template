@@ -1,9 +1,43 @@
 ---
+- name: Locate hardening directives set inside Match blocks
+  ansible.builtin.shell: |
+    for f in "{{ ssh_hardening_config_path }}" "{{ ssh_hardening_config_path | dirname }}"/sshd_config.d/*; do
+      [ -f "$f" ] || continue
+      awk '{ low = tolower($0) }
+        low ~ /^[[:space:]]*match[[:space:]=]/ || low ~ /^[[:space:]]*match$/ { inmatch = 1; next }
+        inmatch && (low ~ /^[[:space:]]*passwordauthentication[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*pubkeyauthentication[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*permitrootlogin[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*maxauthtries[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*x11forwarding[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*clientaliveinterval[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*clientalivecountmax[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*kbdinteractiveauthentication[[:space:]=]/ ||
+                    low ~ /^[[:space:]]*challengeresponseauthentication[[:space:]=]/) {
+          print FILENAME ":" FNR ": " $0
+        }' "$f"
+    done
+  register: ssh_hardening_match_overrides
+  changed_when: false
+  check_mode: false
+
+- name: Reject hardening directives set inside Match blocks
+  ansible.builtin.assert:
+    that:
+      - ssh_hardening_match_overrides.stdout | trim | length == 0
+    fail_msg: >-
+      The sshd configuration sets hardening directives inside a Match block,
+      which overrides the global hardening block for matching connections and
+      can re-enable password or root login. Move these directives out of the
+      Match block or align them with the hardening policy. Offending lines:
+      {{ ssh_hardening_match_overrides.stdout_lines | default([], true) }}
+
 - name: Harden the ssh daemon configuration
   block:
     - name: Check the sshd configuration before changes
       ansible.builtin.stat:
         path: "{{ ssh_hardening_config_path }}"
+        follow: true
       register: ssh_hardening_config_stat
 
     - name: Read the sshd configuration before changes
@@ -30,6 +64,8 @@
         argv:
           - sshd
           - -T
+          - -f
+          - "{{ ssh_hardening_config_path }}"
       register: ssh_hardening_effective
       changed_when: false
       when: not ansible_check_mode
@@ -39,9 +75,24 @@
         argv:
           - sshd
           - -T
+          - -f
+          - "{{ ssh_hardening_config_path }}"
           - -C
           - user=root
       register: ssh_hardening_effective_root
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Read the effective sshd configuration for the login account
+      ansible.builtin.command:
+        argv:
+          - sshd
+          - -T
+          - -f
+          - "{{ ssh_hardening_config_path }}"
+          - -C
+          - "user={{ ansible_user | default('root') }}"
+      register: ssh_hardening_effective_login
       changed_when: false
       when: not ansible_check_mode
 
@@ -71,20 +122,21 @@
           - ssh_hardening_permit_root_effective in ssh_hardening_permit_root_allowed
           - ssh_hardening_root_permit_effective in ssh_hardening_permit_root_allowed
           - ssh_hardening_expected_password in ssh_hardening_effective_root.stdout_lines
+          - ssh_hardening_expected_password in ssh_hardening_effective_login.stdout_lines
         fail_msg: >-
-          sshd -T (or its root connection context) does not show the hardened
-          values, so another config source - possibly a Match block - obtains
-          them first. Every source of these directives:
+          sshd -T (or its root/login connection context) does not show the
+          hardened values, so another config source - possibly a Match block -
+          obtains them first. Every source of these directives:
           {{ ssh_hardening_sources.stdout_lines | default([], true)
              or ['<none found in main config or sshd_config.d>'] }}.
       vars:
         ssh_hardening_expected_password: >-
-          passwordauthentication {{ ssh_hardening_password_authentication | ternary('yes', 'no') }}
+          passwordauthentication {{ ssh_hardening_password_authentication | bool | ternary('yes', 'no') }}
         ssh_hardening_expected_pubkey: >-
-          pubkeyauthentication {{ ssh_hardening_pubkey_authentication | ternary('yes', 'no') }}
+          pubkeyauthentication {{ ssh_hardening_pubkey_authentication | bool | ternary('yes', 'no') }}
         ssh_hardening_expected_max_auth: "maxauthtries {{ ssh_hardening_max_auth_tries }}"
         ssh_hardening_expected_x11: >-
-          x11forwarding {{ ssh_hardening_x11_forwarding | ternary('yes', 'no') }}
+          x11forwarding {{ ssh_hardening_x11_forwarding | bool | ternary('yes', 'no') }}
         ssh_hardening_expected_alive: "clientaliveinterval {{ ssh_hardening_client_alive_interval }}"
         ssh_hardening_expected_count: "clientalivecountmax {{ ssh_hardening_client_alive_count_max }}"
         ssh_hardening_permit_root_line: >-
@@ -110,6 +162,7 @@
       ansible.builtin.assert:
         that:
           - ssh_hardening_expected_kbd in ssh_hardening_effective.stdout_lines
+          - ssh_hardening_expected_kbd in ssh_hardening_effective_login.stdout_lines
         fail_msg: >-
           {{ ssh_hardening_kbd_keyword }} is not disabled in the effective
           configuration although password authentication is turned off, so a
@@ -130,12 +183,13 @@
           {{ ssh_hardening_kbd_keyword | lower }} no
       when:
         - not ansible_check_mode
-        - not ssh_hardening_password_authentication
+        - not (ssh_hardening_password_authentication | bool)
   rescue:
     - name: Restore the sshd configuration from before this run
       ansible.builtin.copy:
         content: "{{ ssh_hardening_config_before.content | b64decode }}"
         dest: "{{ ssh_hardening_config_path }}"
+        follow: true
         mode: "{{ ssh_hardening_config_stat.stat.mode }}"
       when:
         - ssh_hardening_config_before is defined
@@ -146,6 +200,8 @@
         argv:
           - sshd
           - -t
+          - -f
+          - "{{ ssh_hardening_config_path }}"
       changed_when: false
       when: not ansible_check_mode
 
