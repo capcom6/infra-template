@@ -1,0 +1,10 @@
+---
+swarm_role: ""
+swarm_manager_addr: ""
+swarm_join_token: ""
+swarm_advertise_addr: "{{ ansible_default_ipv4.address | default(ansible_host) }}"
+# Optional Cluster.ID pin. Set to the existing Cluster.ID to re-run
+# swarm_role=init against a node that is already an active multi-manager member.
+swarm_expected_cluster_id: ""
+swarm_node_labels: {}
+swarm_label_delegate: ""

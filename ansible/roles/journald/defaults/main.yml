@@ -1,0 +1,11 @@
+---
+# Persist journald across reboots. Volatile journald destroyed the causal
+# window of the nat DOCKER-chain incident; keep logs on disk instead.
+# Set false to leave journald configuration untouched.
+journald_manage: true
+
+# Drop-in under /etc/systemd/journald.conf.d; Storage=persistent is the
+# minimal setting needed to survive a reboot.
+journald_config_dir: /etc/systemd/journald.conf.d
+journald_drop_in: 99-persistent.conf
+journald_storage: persistent
