@@ -250,7 +250,13 @@ manager that is present in the inventory. Label updates are delegated there
 because `docker node update` only works on managers.
 
 Portainer runs only when `portainer_deploy` is true and the first manager listed
-in `swarm_managers` is in the play; otherwise Portainer is not touched.
+in `swarm_managers` is in the play; otherwise Portainer is not touched. Set
+`portainer=true` on the manager that holds the `portainer_data` volume before
+deploying, through `swarm_node_labels` in the inventory or
+`docker node update --label-add portainer=true <node>`. The role does not add
+this label automatically: the volume is node-local, so placing Portainer on a
+different manager would start it with an empty volume. The deploy fails if the
+selected manager is not labeled.
 
 Port `9443` is published through the Swarm routing mesh, so it is reachable on
 every node, and the firewall role opens `9443/tcp` in the public zone whenever
