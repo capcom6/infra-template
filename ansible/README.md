@@ -112,7 +112,13 @@ addresses and labels.
 
 - `new_nodes` contains the hosts provisioned by this run.
 - `swarm_managers` is used to deploy Portainer once. For a worker-only run, keep
-  an existing manager in this group and leave it out of `new_nodes`.
+  an existing manager in this group and leave it out of `new_nodes`. The
+  existing manager is not provisioned by this run; before joining a worker,
+  verify that its private-interface Swarm firewall rules are already present,
+  or create equivalent rules externally. If it was provisioned as single-node,
+  apply the `firewall` role on that manager with `firewall_swarm_interface`
+  set first; setting `firewall_swarm_interface` only on the worker run is not
+  enough.
 - `swarm_role` must be `init`, `join_manager`, or `join_worker`.
 - `swarm_node_labels` is a map applied with `docker node update --label-add`.
   Use string values such as `"true"` to match the compose placement
@@ -255,17 +261,23 @@ first listed manager must be the one that holds the `portainer_data` volume
 when preserving existing data, because the volume is node-local and the role
 does not move it. On a fresh Swarm, no manager holds `portainer_data` before
 the first deployment; the first listed manager becomes the volume holder. Set
-`portainer=true` on that manager before deploying. Setting `swarm_node_labels`
-in inventory does not apply the label by itself; run provisioning to apply it,
-including putting the first manager in `new_nodes` for that run when using a
-worker-only inventory, or add the label directly with
-`docker node update --label-add portainer=true <node>`. Keep `portainer=true`
-on exactly one manager, the one holding `portainer_data`, and remove the label
-from every other node before deploying, including any stale `portainer=true`
-or `portainer: "true"` entries in `swarm_node_labels`. Removing a Swarm label
-is not enough when inventory still contains it; a full provisioning run would
-add it again. The role does not add this label automatically. The deploy fails
-if the first listed manager is not labeled.
+`portainer=true` on that manager before deploying. On an existing multi-manager
+Swarm, if the first manager retains `swarm_role: init`, a full provisioning run
+containing it must set `swarm_expected_cluster_id` to the existing `Cluster.ID`
+(readable with `docker info --format '{{.Swarm.Cluster.ID}}'`); otherwise its
+identity assertion fails before Portainer labeling. Alternatively, apply
+`docker node update --label-add portainer=true <first-manager>` on a manager
+and use the Portainer-only `--tags portainer` run below, which skips
+provisioning. Setting `swarm_node_labels` in inventory does not apply the label
+by itself; run provisioning to apply it, including putting the first manager in
+`new_nodes` for that run when using a worker-only inventory, or add the label
+directly with `docker node update --label-add portainer=true <node>`. Keep
+`portainer=true` on exactly one manager, the one holding `portainer_data`, and
+remove the label from every other node before deploying, including any stale
+`portainer=true` or `portainer: "true"` entries in `swarm_node_labels`. Removing
+a Swarm label is not enough when inventory still contains it; a full
+provisioning run would add it again. The role does not add this label
+automatically. The deploy fails if the first listed manager is not labeled.
 
 Port `9443` is published through the Swarm routing mesh, so it is reachable on
 every node, and the firewall role opens `9443/tcp` in the public zone whenever

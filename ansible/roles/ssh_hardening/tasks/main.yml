@@ -27,8 +27,11 @@
       sed 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]*//' |
       sed 's/[[:space:]]*#.*$//' |
       (xargs -n1 || true) |
-      while read -r pattern; do
-        scan_file "$pattern"
+      while IFS= read -r pattern; do
+        IFS=
+        for f in $pattern; do
+          scan_file "$f"
+        done
       done
   register: ssh_hardening_match_overrides
   changed_when: false
