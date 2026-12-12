@@ -30,6 +30,14 @@ repository:
   [compose.portainer.yml](../compose.portainer.yml) when `portainer_deploy` is
   true
 
+The ssh hardening verification has a documented scope: `sshd -T` proves the
+effective settings for the global, root, and Ansible login-user contexts, and a
+static scan of the main `sshd_config` and the `sshd_config.d` drop-ins rejects
+hardening directives inside `Match` blocks. Files pulled in through other
+`Include` directives are not statically scanned, and `Match` overrides for
+users other than root and the login user are not verified - audit those
+manually with `sshd -T -C user=<name>` if you use them.
+
 The playbook does not deploy the infra or monitoring stacks, and it does not
 render `.env` or create Docker secrets. It is intended for new nodes: the Docker
 role renders `/etc/docker/daemon.json` from `docker_engine_daemon_options` and
@@ -116,9 +124,11 @@ addresses and labels.
   existing manager is not provisioned by this run; before joining a worker,
   verify that its private-interface Swarm firewall rules are already present,
   or create equivalent rules externally. If it was provisioned as single-node,
-  apply the `firewall` role on that manager with `firewall_swarm_interface`
-  set first; setting `firewall_swarm_interface` only on the worker run is not
-  enough.
+  temporarily add the manager to `new_nodes`, set `firewall_swarm_interface`,
+  and run `ansible-playbook node-setup.yml --limit <manager> --tags firewall`
+  (the firewall role only runs on `new_nodes`), then remove the manager from
+  `new_nodes` again; setting `firewall_swarm_interface` only on the worker run
+  is not enough.
 - `swarm_role` must be `init`, `join_manager`, or `join_worker`.
 - `swarm_node_labels` is a map applied with `docker node update --label-add`.
   Use string values such as `"true"` to match the compose placement
@@ -265,10 +275,12 @@ the first deployment; the first listed manager becomes the volume holder. Set
 Swarm, if the first manager retains `swarm_role: init`, a full provisioning run
 containing it must set `swarm_expected_cluster_id` to the existing `Cluster.ID`
 (readable with `docker info --format '{{.Swarm.Cluster.ID}}'`); otherwise its
-identity assertion fails before Portainer labeling. Alternatively, apply
-`docker node update --label-add portainer=true <first-manager>` on a manager
-and use the Portainer-only `--tags portainer` run below, which skips
-provisioning. Setting `swarm_node_labels` in inventory does not apply the label
+identity assertion fails before Portainer labeling. Alternatively, run on a
+manager `docker node update --label-add portainer=true <swarm-node>`, where
+`<swarm-node>` is the first manager's Swarm node name or ID from `docker node
+ls` (the inventory alias may differ; running it on that manager with `self` as
+the node also works), and use the Portainer-only `--tags portainer` run below,
+which skips provisioning. Setting `swarm_node_labels` in inventory does not apply the label
 by itself; run provisioning to apply it, including putting the first manager in
 `new_nodes` for that run when using a worker-only inventory, or add the label
 directly with `docker node update --label-add portainer=true <node>`. Keep

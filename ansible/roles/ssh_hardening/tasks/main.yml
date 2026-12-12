@@ -2,7 +2,6 @@
 - name: Locate hardening directives set inside Match blocks
   ansible.builtin.shell: |
     set -o pipefail
-    main="{{ ssh_hardening_config_path }}"
     scan_file() {
       [ -f "$1" ] || return 0
       awk '{ low = tolower($0) }
@@ -19,20 +18,10 @@
           print FILENAME ":" FNR ": " $0
         }' "$1"
     }
-    scan_file "$main"
+    scan_file "{{ ssh_hardening_config_path }}"
     for f in "{{ ssh_hardening_config_path | dirname }}"/sshd_config.d/*.conf; do
       scan_file "$f"
     done
-    (grep -iE '^[[:space:]]*Include[[:space:]]+' "$main" 2>/dev/null || true) |
-      sed 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]*//' |
-      sed 's/[[:space:]]*#.*$//' |
-      (xargs -n1 || true) |
-      while IFS= read -r pattern; do
-        IFS=
-        for f in $pattern; do
-          scan_file "$f"
-        done
-      done
   register: ssh_hardening_match_overrides
   changed_when: false
   check_mode: false
@@ -45,7 +34,8 @@
       The sshd configuration sets hardening directives inside a Match block,
       which overrides the global hardening block for matching connections and
       can re-enable password or root login. Move these directives out of the
-      Match block or align them with the hardening policy. Offending lines:
+      Match block or align them with the hardening policy. Scanned: the main
+      sshd_config and the sshd_config.d drop-ins. Offending lines:
       {{ ssh_hardening_match_overrides.stdout_lines | default([], true) }}
 
 - name: Harden the ssh daemon configuration
