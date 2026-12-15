@@ -1,0 +1,25 @@
+---
+- name: Create the journald drop-in directory
+  ansible.builtin.file:
+    path: "{{ journald_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Persist journald logs across reboots
+  ansible.builtin.template:
+    src: persistent.conf.j2
+    dest: "{{ journald_config_dir }}/{{ journald_drop_in }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald
+
+- name: Apply journald configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Flush volatile journal to persistent storage
+  ansible.builtin.command: journalctl --flush
+  changed_when: false
+  when: journald_storage == 'persistent'
