@@ -1,0 +1,202 @@
+---
+- name: Read Docker Swarm state
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - "{% raw %}{{json .Swarm}}{% endraw %}"
+  register: portainer_swarm_info_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse Docker Swarm state
+  ansible.builtin.set_fact:
+    portainer_swarm_info: "{{ (portainer_swarm_info_raw.stdout | from_json) or {} }}"
+
+- name: Require an active Swarm manager
+  ansible.builtin.assert:
+    that:
+      - portainer_swarm_info.LocalNodeState | default('unknown') == "active"
+      - portainer_swarm_info.ControlAvailable | default(false) | bool
+    fail_msg: >-
+      Portainer must be deployed from an active Swarm manager. Current state:
+      {{ portainer_swarm_info.LocalNodeState | default('unknown') }}, manager:
+      {{ portainer_swarm_info.ControlAvailable | default(false) }}.
+
+- name: Check the Portainer compose source
+  ansible.builtin.stat:
+    path: "{{ portainer_compose_source }}"
+  delegate_to: localhost
+  become: false
+  register: portainer_compose_source_stat
+  check_mode: false
+
+- name: Require the existing Portainer compose file
+  ansible.builtin.assert:
+    that:
+      - portainer_compose_source_stat.stat.exists
+      - portainer_compose_source_stat.stat.isreg
+    fail_msg: >-
+      Portainer compose file not found at
+      {{ portainer_compose_source }}. Run the playbook from the repository
+      checkout or set portainer_compose_source.
+
+- name: Get the Swarm node ID
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - "{% raw %}{{.Swarm.NodeID}}{% endraw %}"
+  register: portainer_node_id
+  changed_when: false
+  check_mode: false
+
+- name: Read the current manager labels
+  ansible.builtin.command:
+    argv:
+      - docker
+      - node
+      - inspect
+      - --format
+      - "{% raw %}{{json .Spec.Labels}}{% endraw %}"
+      - "{{ portainer_node_id.stdout | trim }}"
+  register: portainer_labels_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse the current manager labels
+  ansible.builtin.set_fact:
+    portainer_labels: "{{ (portainer_labels_raw.stdout | from_json) or {} }}"
+
+- name: Require the Portainer placement label on the selected manager
+  ansible.builtin.assert:
+    that:
+      - (portainer_labels.portainer | default('')) | string == "true"
+    fail_msg: >-
+      The selected manager {{ inventory_hostname }} is missing portainer=true.
+      Set that label only on the manager holding the portainer_data volume
+      (docker node update --label-add portainer=true <node>, or
+      swarm_node_labels in the inventory). The volume is node-local, so
+      labeling another manager would start Portainer with an empty volume.
+
+- name: Ensure the Portainer install directory exists
+  ansible.builtin.file:
+    path: "{{ portainer_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy the Portainer compose file
+  ansible.builtin.copy:
+    src: "{{ portainer_compose_source }}"
+    dest: "{{ portainer_install_dir }}/compose.portainer.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy the Portainer stack
+  ansible.builtin.command:
+    argv:
+      - docker
+      - stack
+      - deploy
+      - -c
+      - "{{ portainer_install_dir }}/compose.portainer.yml"
+      - "{{ portainer_stack_name }}"
+  register: portainer_stack_deploy
+  changed_when: >-
+    ('Creating' in portainer_stack_deploy.stdout)
+    or ('Updating' in portainer_stack_deploy.stdout)
+    or ('Creating' in portainer_stack_deploy.stderr)
+    or ('Updating' in portainer_stack_deploy.stderr)
+
+- name: Wait for the Portainer service update to complete
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - inspect
+      - --format
+      - "{% raw %}{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}{% endraw %}"
+      - "{{ portainer_stack_name }}_portainer"
+  register: portainer_service_update
+  until: portainer_service_update.stdout | trim in ['', 'completed']
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Wait for the Portainer service to converge
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - ls
+      - --filter
+      - "name={{ portainer_stack_name }}_portainer"
+      - --format
+      - "{% raw %}{{.Name}} {{.Replicas}}{% endraw %}"
+  register: portainer_service_list
+  until: >-
+    (portainer_service_line.split(' ')[0] == portainer_stack_name ~ '_portainer')
+    and (portainer_service_line.split(' ')[-1] | length > 0)
+    and (portainer_service_line.split(' ')[-1].split('/')[0]
+         == portainer_service_line.split(' ')[-1].split('/')[-1])
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  vars:
+    portainer_service_line: >-
+      {{ portainer_service_list.stdout_lines
+         | select('match', '^' ~ (portainer_stack_name ~ '_portainer' | regex_escape) ~ ' ')
+         | first | default('') }}
+
+- name: Wait for the Portainer agent service update to complete
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - inspect
+      - --format
+      - "{% raw %}{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}{% endraw %}"
+      - "{{ portainer_stack_name }}_agent"
+  register: portainer_agent_update
+  until: portainer_agent_update.stdout | trim in ['', 'completed']
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Wait for the Portainer agent service to converge
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - ls
+      - --filter
+      - "name={{ portainer_stack_name }}_agent"
+      - --format
+      - "{% raw %}{{.Name}} {{.Replicas}}{% endraw %}"
+  register: portainer_agent_list
+  until: >-
+    (portainer_agent_line.split(' ')[0] == portainer_stack_name ~ '_agent')
+    and (portainer_agent_line.split(' ')[-1] | length > 0)
+    and (portainer_agent_line.split(' ')[-1].split('/')[0]
+         == portainer_agent_line.split(' ')[-1].split('/')[-1])
+  retries: "{{ ((portainer_wait_timeout | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  vars:
+    portainer_agent_line: >-
+      {{ portainer_agent_list.stdout_lines
+         | select('match', '^' ~ (portainer_stack_name ~ '_agent' | regex_escape) ~ ' ')
+         | first | default('') }}
