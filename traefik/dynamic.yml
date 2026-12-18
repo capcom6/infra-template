@@ -1,28 +1,11 @@
 # Dynamic configuration
 
-# Metrics access control middlewares
 http:
   middlewares:
-    # Basic authentication for metrics endpoints
-    monitoring-metrics-auth:
+    # Basic authentication for /metrics endpoints on all Traefik-routed hosts.
+    # Consumes the admins.htpasswd Docker secret mounted into the traefik service.
+    admin-auth:
       basicAuth:
-        usersFile: /run/secrets/users.htpasswd
+        usersFile: /run/secrets/admins.htpasswd
         removeHeader: true
-        realm: "Metrics Authentication Required"
-
-    # IP whitelisting for monitoring access
-    monitoring-metrics-ip-whitelist:
-      ipAllowList:
-        sourceRange:
-          {{ range (splitList "," (default "127.0.0.1/32" (trimSpace (env "METRICS_IP_WHITELIST")))) -}}
-          - {{ . | trimSpace }}
-          {{ end -}}
-        ipStrategy:
-          depth: 1
-
-    # Combined metrics access control (auth + IP whitelist)
-    monitoring-metrics-access-control:
-      chain:
-        middlewares:
-          - monitoring-metrics-ip-whitelist
-          - monitoring-metrics-auth
+        realm: "Admin Zone"
