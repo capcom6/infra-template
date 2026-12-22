@@ -52,10 +52,8 @@ services:
         - "traefik.http.routers.prometheus.rule=Host(`prometheus.${ROOT_DOMAIN}`)"
         - "traefik.http.routers.prometheus.entrypoints=https"
         - "traefik.http.routers.prometheus.tls.certresolver=cloudflare"
+        - "traefik.http.routers.prometheus.middlewares=admin-auth@file"
         - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
-        - "traefik.http.middlewares.prometheus-ipallowlist.ipallowlist.ipStrategy.depth=0"
-        - "traefik.http.middlewares.prometheus-ipallowlist.ipallowlist.sourcerange=${PROMETHEUS__IP_ALLOWLIST}"
-        - "traefik.http.routers.prometheus.middlewares=prometheus-ipallowlist"
 
   alertmanager:
     image: prom/alertmanager:v0
@@ -108,10 +106,8 @@ services:
         - "traefik.http.routers.alertmanager.rule=Host(`alerts.${ROOT_DOMAIN}`)"
         - "traefik.http.routers.alertmanager.entrypoints=https"
         - "traefik.http.routers.alertmanager.tls.certresolver=cloudflare"
+        - "traefik.http.routers.alertmanager.middlewares=admin-auth@file"
         - "traefik.http.services.alertmanager.loadbalancer.server.port=9093"
-        - "traefik.http.middlewares.alertmanager-ipallowlist.ipallowlist.ipStrategy.depth=0"
-        - "traefik.http.middlewares.alertmanager-ipallowlist.ipallowlist.sourcerange=${ALERTMANAGER__IP_ALLOWLIST}"
-        - "traefik.http.routers.alertmanager.middlewares=alertmanager-ipallowlist"
         - "prometheus.io/scrape=true"
         - "prometheus.io/port=9093"
         - "prometheus.io/job=alertmanager"
@@ -253,6 +249,10 @@ services:
         - "traefik.http.routers.grafana.rule=Host(`mon.${ROOT_DOMAIN}`)"
         - "traefik.http.routers.grafana.entrypoints=https"
         - "traefik.http.routers.grafana.tls.certresolver=cloudflare"
+        - "traefik.http.routers.grafana-metrics.rule=Host(`mon.${ROOT_DOMAIN}`) && PathPrefix(`/metrics`)"
+        - "traefik.http.routers.grafana-metrics.entrypoints=https"
+        - "traefik.http.routers.grafana-metrics.tls.certresolver=cloudflare"
+        - "traefik.http.routers.grafana-metrics.middlewares=admin-auth@file"
         - "traefik.http.services.grafana.loadbalancer.server.port=3000"
       restart_policy:
         condition: any
